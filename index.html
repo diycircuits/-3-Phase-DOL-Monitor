@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Industrial DOL Monitor</title>
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --bg: #0f172a; 
+            --card: #1e293b; 
+            --text: #f8fafc; 
+            --primary: #3b82f6;
+            --accent: #22c55e; 
+            --danger: #ef4444; 
+            --border: #334155;
+        }
+        [data-theme="light"] {
+            --bg: #f1f5f9; 
+            --card: #ffffff; 
+            --text: #0f172a; 
+            --primary: #2563eb;
+            --accent: #16a34a; 
+            --danger: #dc2626; 
+            --border: #e2e8f0;
+        }
+
+        body { 
+            font-family: 'Inter', sans-serif; 
+            background: var(--bg); 
+            color: var(--text); 
+            margin: 0; 
+            transition: 0.3s background-color, 0.3s color; 
+        }
+        .header { 
+            display: flex; 
+            justify-content: space-between; 
+            padding: 20px; 
+            align-items: center; 
+            border-bottom: 1px solid var(--border); 
+        }
+        .grid { 
+            display: grid; 
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); 
+            gap: 15px; 
+            padding: 20px; 
+        }
+        
+        .card { 
+            background: var(--card); 
+            padding: 20px; 
+            border-radius: 12px; 
+            border: 1px solid var(--border); 
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); 
+            transition: 0.3s background-color;
+        }
+        .val { 
+            font-family: 'Roboto Mono', monospace; 
+            font-size: 1.5rem; 
+            font-weight: bold; 
+            color: var(--primary); 
+            margin-top: 8px;
+        }
+        .label { 
+            font-size: 0.8rem; 
+            color: #94a3b8; 
+            text-transform: uppercase; 
+            font-weight: 600;
+        }
+
+        .controls { 
+            display: flex; 
+            flex-wrap: wrap; 
+            gap: 20px; 
+            padding: 0 20px; 
+            align-items: center;
+        }
+        .btn { 
+            padding: 12px 25px; 
+            border: none; 
+            border-radius: 8px; 
+            cursor: pointer; 
+            font-weight: 600; 
+            transition: opacity 0.2s;
+        }
+        .btn:hover { opacity: 0.9; }
+        .btn-start { background: var(--accent); color: white; }
+        .btn-stop { background: var(--danger); color: white; }
+        
+        .timer-box { 
+            display: flex; 
+            gap: 10px; 
+            align-items: center; 
+            background: var(--card); 
+            padding: 10px 15px; 
+            border-radius: 8px; 
+            border: 1px solid var(--border); 
+        }
+        input { 
+            background: transparent; 
+            border: 1px solid var(--border); 
+            color: var(--text); 
+            padding: 8px; 
+            width: 60px; 
+            border-radius: 4px; 
+            font-family: 'Roboto Mono', monospace;
+        }
+
+        .chart-container { 
+            padding: 20px; 
+            height: 350px; 
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .theme-toggle { 
+            cursor: pointer; 
+            background: var(--card); 
+            border: 1px solid var(--border); 
+            padding: 8px 15px; 
+            color: var(--text); 
+            border-radius: 20px; 
+            font-weight: 600;
+        }
+        
+        #mqtt-status {
+            display: inline-block;
+            padding: 4px 8px;
+            border-radius: 12px;
+            background: rgba(255,255,255,0.1);
+        }
+
+        /* Fan Animation CSS */
+        @keyframes spin {
+            100% { transform: rotate(360deg); }
+        }
+        .spin {
+            animation: spin 0.8s linear infinite;
+        }
+        .fan-icon {
+            width: 32px;
+            height: 32px;
+            stroke: #94a3b8;
+            transition: stroke 0.3s ease;
+        }
+    </style>
+</head>
+<body data-theme="dark">
+
+<div class="header">
+    <h2 style="margin:0">⚡ 3-Phase DOL Monitor</h2>
+    <div>
+        <button class="theme-toggle" onclick="toggleTheme()">🌓 Theme</button>
+        <span id="mqtt-status" style="margin-left:10px; font-size: 0.8rem;">🟠 Connecting...</span>
+    </div>
+</div>
+
+<div class="grid">
+    <div class="card">
+        <div class="label">Motor Status</div>
+        <div style="display: flex; align-items: center; gap: 12px; margin-top: 8px;">
+            <svg id="fan-icon" class="fan-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10.827 16.379a6.082 6.082 0 0 1-8.618-7.002l5.412 1.45a6.082 6.082 0 0 0 7.002-8.618l-1.45 5.412a6.082 6.082 0 0 1 8.618 7.002l-5.412-1.45a6.082 6.082 0 0 0-7.002 8.618l1.45-5.412Z"/>
+                <path d="M12 12v.01"/>
+            </svg>
+            <div class="val" id="status-val" style="color: #94a3b8; margin-top: 0;">WAITING...</div>
+        </div>
+    </div>
+    <div class="card"><div class="label">Voltage (V)</div><div class="val" id="v-val">0.0</div></div>
+    <div class="card"><div class="label">Current (A)</div><div class="val" id="i-val">0.0</div></div>
+    <div class="card"><div class="label">Power Factor</div><div class="val" id="pf-val">0.00</div></div>
+    <div class="card"><div class="label">Motor Heat (°C)</div><div class="val" id="h-val">0.0</div></div>
+</div>
+
+<div class="controls">
+    <button class="btn btn-start" onclick="publish('START')">START MOTOR</button>
+    <button class="btn btn-stop" onclick="publish('STOP')">STOP MOTOR</button>
+    <div class="timer-box">
+        <span class="label">Set Timer (min):</span>
+        <input type="number" id="timerInput" value="5" min="1">
+        <button class="btn" style="background:var(--primary); color:white; padding:8px 15px" onclick="setTimer()">SET</button>
+    </div>
+</div>
+
+<div class="chart-container">
+    <canvas id="liveChart"></canvas>
+</div>
+
+<script>
+    // MQTT Config - Updated for your HiveMQ Cloud Server
+    const client = mqtt.connect('wss://dd4770b26a7d4a7291371cea6d74c060.s1.eu.hivemq.cloud:8884/mqtt', {
+        clientId: 'WebDash_' + Math.random().toString(16).substr(2, 8),
+        username: 'admin',
+        password: 'Pass@123'
+    });
+
+    client.on('connect', () => { 
+        document.getElementById('mqtt-status').innerHTML = "🟢 Online"; 
+        console.log("MQTT Connected");
+        client.subscribe('motor/status'); // Subscribe to ESP32 data
+    });
+
+    client.on('error', (err) => {
+        document.getElementById('mqtt-status').innerHTML = "🔴 Error";
+        console.error("MQTT Error: ", err);
+    });
+
+    function publish(cmd) { 
+        if (client.connected) {
+            client.publish('motor/control', cmd); 
+            console.log("Published: ", cmd);
+        } else {
+            alert("MQTT Client not connected!");
+        }
+    }
+    
+    function setTimer() {
+        const mins = document.getElementById('timerInput').value;
+        if (!mins || mins <= 0) {
+            alert("Please enter a valid time");
+            return;
+        }
+        publish('TIMER:' + mins);
+        
+        // Custom non-blocking alert using a small visual cue could be added here
+        console.log("Timer set for " + mins + " minutes");
+    }
+
+    function toggleTheme() {
+        const body = document.body;
+        const newTheme = body.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        body.setAttribute('data-theme', newTheme);
+        
+        // Update Chart text color based on theme
+        const textColor = newTheme === 'dark' ? '#f8fafc' : '#0f172a';
+        chart.options.scales.x.ticks.color = textColor;
+        chart.options.scales.y.ticks.color = textColor;
+        chart.options.plugins.legend.labels.color = textColor;
+        chart.update();
+    }
+
+    // Chart Setup
+    const ctx = document.getElementById('liveChart').getContext('2d');
+    
+    // Set default font family for chart to match dashboard
+    Chart.defaults.font.family = "'Inter', sans-serif";
+    Chart.defaults.color = '#94a3b8';
+
+    const chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'Voltage (L1-L2)',
+                borderColor: '#3b82f6',
+                backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                data: [],
+                borderWidth: 2,
+                fill: true,
+                tension: 0.4, // Smooth curves
+                pointRadius: 3,
+                pointBackgroundColor: '#3b82f6'
+            }]
+        },
+        options: { 
+            responsive: true, 
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    labels: { color: '#f8fafc' }
+                }
+            },
+            scales: { 
+                y: { 
+                    beginAtZero: false,
+                    ticks: { color: '#f8fafc' },
+                    grid: { color: 'rgba(148, 163, 184, 0.1)' }
+                },
+                x: {
+                    ticks: { color: '#f8fafc' },
+                    grid: { color: 'rgba(148, 163, 184, 0.1)' }
+                }
+            }
+        }
+    });
+
+    // Handle incoming real live data from ESP32
+    client.on('message', (topic, payload) => {
+        if (topic === 'motor/status') {
+            try {
+                // Parse the JSON string sent from ArduinoJson
+                const data = JSON.parse(payload.toString());
+                
+                // Update UI Cards
+                document.getElementById('v-val').innerText = data.voltage.toFixed(1);
+                document.getElementById('i-val').innerText = data.current.toFixed(1);
+                document.getElementById('pf-val').innerText = data.pf.toFixed(2);
+                document.getElementById('h-val').innerText = data.heat.toFixed(1);
+
+                // Update Motor Status and Fan Icon
+                const statusEl = document.getElementById('status-val');
+                const fanIcon = document.getElementById('fan-icon');
+                
+                if (data.state === "ON") {
+                    statusEl.innerText = "🟢 ON";
+                    statusEl.style.color = "var(--accent)";
+                    fanIcon.classList.add('spin');
+                    fanIcon.style.stroke = "var(--accent)"; // Green ho jayega
+                } else if (data.state === "OFF") {
+                    statusEl.innerText = "🔴 OFF";
+                    statusEl.style.color = "var(--danger)";
+                    fanIcon.classList.remove('spin');
+                    fanIcon.style.stroke = "var(--danger)"; // Red ho jayega
+                }
+                
+                // Update Chart
+                const now = new Date();
+                const timeString = now.getHours().toString().padStart(2, '0') + ':' + 
+                                   now.getMinutes().toString().padStart(2, '0') + ':' + 
+                                   now.getSeconds().toString().padStart(2, '0');
+                
+                if(chart.data.labels.length > 15) {
+                    chart.data.labels.shift();
+                    chart.data.datasets[0].data.shift();
+                }
+                
+                chart.data.labels.push(timeString);
+                chart.data.datasets[0].data.push(data.voltage);
+                chart.update('none'); 
+            } catch (e) {
+                console.error("Error parsing JSON from ESP32:", e);
+            }
+        }
+    });
+</script>
+</body>
+</html>
